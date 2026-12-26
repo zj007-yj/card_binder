@@ -122,6 +122,10 @@ class BinderService:
             for account in self.storage.list_accounts()
             if account["site"] in SITES
         ]
+        account_names = {
+            account["id"]: account["name"]
+            for account in accounts
+        }
         raw_orders = [
             order
             for order in self.storage.list_orders(limit=1000)
@@ -132,7 +136,7 @@ class BinderService:
                 "id": order["id"],
                 "batch_id": order["batch_id"] or "—",
                 "account_id": order["account_id"],
-                "account_name": order["account_name"] or "—",
+                "account_name": account_names.get(order["account_id"]) or order["account_name"] or "—",
                 "site": order["site"],
                 "site_name": SITES.get(order["site"], SITES["jd"]).name,
                 "card_no": (
