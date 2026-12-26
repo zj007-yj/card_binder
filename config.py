@@ -38,6 +38,7 @@ class SiteConfig:
     bind_url: str
     home_url: str
     login_cookie_names: tuple[str, ...]
+    login_cookie_groups: tuple[tuple[str, ...], ...] = ()
     selectors: dict[str, list[str]] = field(default_factory=dict)
 
 
@@ -49,6 +50,8 @@ SITES: dict[str, SiteConfig] = {
         bind_url="https://mygiftcard.jd.com/giftcard/myGiftCardInit.action",
         home_url="https://mygiftcard.jd.com/giftcard/myGiftCardInit.action",
         login_cookie_names=("pt_pin", "pt_key"),
+        # 京东礼品卡现行登录态以 pin + thor（或 pin + unick）为准，兼容旧 pt_pin/pt_key
+        login_cookie_groups=(("pin", "thor"), ("pin", "unick"), ("pt_pin", "pt_key")),
         selectors={
             "logged_in": ["text=绑定礼品卡", "text=我的礼品卡", "text=可用余额"],
             "card_input": [

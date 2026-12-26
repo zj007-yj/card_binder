@@ -57,7 +57,7 @@ coll = COLLECT(
 # 仅把本机 .env 复制到 exe 同级目录（不嵌入 exe、不入库）；分发前请删除 .env
 import shutil
 
-_out = DISTPATH / "card_binder_dist"
+_out = Path(DISTPATH) / "card_binder_dist"
 for _name in (".env", ".env.example"):
     _src = ROOT / _name
     if _src.is_file():

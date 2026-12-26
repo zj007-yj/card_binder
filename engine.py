@@ -279,7 +279,6 @@ class BindEngine:
                     self.emit("[login-debug] open login url: " + str(login_url))
                     self.emit(f"已打开 {account['name']} 登录窗口，请扫码或账密登录；检测到登录态后自动保存并关闭")
                     deadline = time.monotonic() + 600
-                    url_hits = 0
                     last_report = 0
                     while time.monotonic() < deadline and not self._stop.is_set():
                         cookies = read_cookies(context)
@@ -290,29 +289,11 @@ class BindEngine:
                             self.emit("[login-debug] cookies={} names={} url={}".format(
                                 len(cookies), ",".join(names[:20]), page.url
                             ))
+                        # 配置了登录 Cookie 的站点（如京东）只认真实登录 Cookie，
+                        # 避免未登录页面文案触发假阳性、登录窗口被秒关。
+                        strict_cookies = bool(site.login_cookie_names or site.login_cookie_groups)
                         logged_in = cookies_signed_in(cookies, site)
-                        if not logged_in and site.selectors.get("logged_in"):
-                            self.emit("[login-debug] suspected login cookie, checking gift card page")
-                            try:
-                                page.goto(site.bind_url, wait_until="domcontentloaded", timeout=20000)
-                                body = page.locator("body").inner_text(timeout=3000)
-                                if "绑定礼品卡" in body or "我的礼品卡" in body or "请先登录" not in body:
-                                    logged_in = True
-                            except Exception:
-                                pass
-                        if not logged_in and account["site"] == "jd":
-                            try:
-                                current_url = page.url
-                                if "mygiftcard.jd.com" in current_url:
-                                    body = page.locator("body").inner_text(timeout=2000)
-                                    if "绑定礼品卡" in body and "我的礼品卡" in body:
-                                        url_hits += 1
-                                        self.emit("[login-debug] gift page hits={}".format(url_hits))
-                                        if url_hits >= 2:
-                                            logged_in = True
-                            except Exception:
-                                pass
-                        if not logged_in:
+                        if not logged_in and not strict_cookies:
                             try:
                                 if has_any_text(page, site.selectors.get("logged_in", [])):
                                     logged_in = True

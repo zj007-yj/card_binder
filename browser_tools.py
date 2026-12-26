@@ -76,8 +76,11 @@ def cookies_signed_in(
     cookies: list[dict[str, Any]], site: SiteConfig
 ) -> bool:
     names = {cookie["name"] for cookie in cookies}
+    groups = list(site.login_cookie_groups or ())
     if site.login_cookie_names:
-        return all(name in names for name in site.login_cookie_names)
+        groups.append(site.login_cookie_names)
+    if groups:
+        return any(all(name in names for name in group) for group in groups)
     return has_logged_in_cookie(cookies)
 
 
