@@ -64,7 +64,7 @@
       stats: { pending: 0, running: 0, success: 0, failed: 0, captcha: 0, skipped: 0, total: 0 },
       today: { success: 0, failed: 0 },
       logs: [],
-      engine: { running: false, status: "空闲", headless: true },
+      engine: { running: false, status: "空闲", headless: true, manual_captcha: false },
       sites: DEFAULT_SITES,
       browser: "检测中",
       captcha: null,
@@ -230,6 +230,8 @@
     }
     const browser = $("#globalBrowser");
     if (browser) browser.textContent = app.state.browser || "检测中";
+    const doneBtn = $("#manualCaptchaDoneBtn");
+    if (doneBtn) doneBtn.style.display = engine.manual_captcha ? "" : "none";
     const count = $("#sideAccountCount");
     if (count) count.textContent = String(app.state.accounts.length);
   }

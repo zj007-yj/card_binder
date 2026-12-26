@@ -29,7 +29,7 @@ class BindEngine:
     def __init__(self, storage: Storage, manual_captcha: bool | None = None) -> None:
         self.storage = storage
         self.manual_captcha = (
-            os.environ.get("CARD_BINDER_MANUAL_CAPTCHA", "1") != "0"
+            os.environ.get("CARD_BINDER_MANUAL_CAPTCHA", "0") == "1"
             if manual_captcha is None
             else manual_captcha
         )
@@ -210,10 +210,12 @@ class BindEngine:
                 self.storage.update_account(account["id"], status="logged_out", cookies=cookies)
                 self.storage.finish_order(order["id"], STATUS_CAPTCHA, "登录状态失效，请重新登录账号后重试")
                 self.emit(
-                    f"账号 {account['name']} 登录状态失效，已暂停队列；请到「账号管理」重新登录该账号",
+                    f"账号 {account['name']} 登录状态失效，"
+                    + ("已跳过该单并继续队列；请到「账号管理」重新登录该账号" if not self.manual_captcha else "已暂停队列；请到「账号管理」重新登录该账号"),
                     "WARN",
                 )
-                self._stop.set()
+                if self.manual_captcha:
+                    self._stop.set()
                 return
 
             self.storage.update_account(account["id"], status="online", cookies=cookies)
@@ -239,8 +241,11 @@ class BindEngine:
             self.storage.finish_order(order["id"], status, message, card_no=bound_card_no)
             self.emit(f"#{order['id']} {status}: {message}", "INFO" if status == STATUS_SUCCESS else "WARN")
             if status == STATUS_CAPTCHA:
-                self.emit("人工验证未完成，请手动处理后点击「重试待验证」继续", "WARN")
-                self._stop.set()
+                if self.manual_captcha:
+                    self.emit("人工验证未完成，请手动处理后点击「重试待验证」继续", "WARN")
+                    self._stop.set()
+                else:
+                    self.emit("纯自动模式：该单命中验证码，已标记待验证并继续下一单", "WARN")
         except Exception as error:
             self.storage.finish_order(order["id"], STATUS_FAILED, str(error))
             self.emit(f"#{order['id']} 失败：{error}", "ERROR")

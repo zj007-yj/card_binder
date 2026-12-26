@@ -119,7 +119,7 @@ def main() -> None:
             storage.import_orders(
                 [("CARD-OK", "88880001")], "jd", account_id, "人工验证账号", "b1"
             )
-            engine = engine_mod.BindEngine(storage)
+            engine = engine_mod.BindEngine(storage, manual_captcha=True)
             engine.captcha_client = CaptchaClient(CaptchaConfig(
                 enabled=False, endpoint="", api_key="", timeout=1,
                 min_confidence=0, max_attempts=1, ssh_host="", ssh_port=22,

@@ -202,6 +202,7 @@ class BinderService:
                 "running": self.engine.running,
                 "status": self.engine.status_text,
                 "headless": self.engine.headless,
+                "manual_captcha": self.engine.manual_captcha,
             },
             "sites": [
                 {"key": key, "name": site.name, "bind_url": site.bind_url}
@@ -306,7 +307,11 @@ class BinderService:
         if self.storage.stats()["pending"] <= 0:
             raise ValueError("队列为空，请先导入卡密")
         self.engine.start()
-        self.storage.log("开始执行绑卡队列（后台无窗口）")
+        self.storage.log(
+            "开始执行绑卡队列（纯自动模式：后台无窗口，自动识别优先，命中验证码自动跳过继续）"
+            if not self.engine.manual_captcha
+            else "开始执行绑卡队列（可见验证模式）"
+        )
         return {"ok": True}
 
     def stop_bind(self) -> dict[str, Any]:
@@ -314,9 +319,14 @@ class BinderService:
         return {"ok": True}
 
     def retry_orders(self) -> dict[str, Any]:
-        self.engine.headless = False
+        if self.engine.manual_captcha:
+            self.engine.headless = False
+        else:
+            self.engine.headless = True
         count = self.storage.reset_failed_orders()
-        self.storage.log(f"已切换为可见验证模式，并将 {count} 条失败/待验证任务重新加入队列")
+        self.storage.log(
+            f"已按{'可见验证' if self.engine.manual_captcha else '纯自动'}模式将 {count} 条失败/待验证任务重新加入队列"
+        )
         return {"ok": True, "count": count}
 
     def clear_orders(self, payload: dict[str, Any]) -> dict[str, Any]:
