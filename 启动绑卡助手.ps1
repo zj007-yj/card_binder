@@ -1,6 +1,6 @@
 $py = 'C:\Users\18406\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe'
 $project = Split-Path -Parent $PSScriptRoot
-$logDir = Join-Path $project 'card_binder\data'
+$logDir = Join-Path $PSScriptRoot 'data'
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
 $startupLog = Join-Path $logDir 'startup.log'
 function Write-StartupLog([string]$text) {
