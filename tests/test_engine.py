@@ -52,7 +52,7 @@ def main() -> None:
                 [("CARD001", "88880001"), ("CARD-USED", "00000000"), ("CARD-CAPTCHA", "1111")],
                 "jd", account_id, "mock账号", "b1",
             )
-            engine = BindEngine(storage)
+            engine = BindEngine(storage, manual_captcha=False)
             engine.start()
             wait_engine(engine)
             stats = storage.stats()

@@ -26,12 +26,18 @@ from .storage import extract_account_identity
 
 
 class BindEngine:
-    def __init__(self, storage: Storage) -> None:
+    def __init__(self, storage: Storage, manual_captcha: bool | None = None) -> None:
         self.storage = storage
+        self.manual_captcha = (
+            os.environ.get("CARD_BINDER_MANUAL_CAPTCHA", "1") != "0"
+            if manual_captcha is None
+            else manual_captcha
+        )
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self._login_thread: threading.Thread | None = None
+        self._manual_done = threading.Event()
         self.headless = os.environ.get("CARD_BINDER_HEADLESS", "1") != "0"
         self.running = False
         self.status_text = "空闲"
@@ -68,6 +74,11 @@ class BindEngine:
         self.headless = False
         self.storage.requeue_captcha_orders()
         self.emit("已切换为可见验证模式，点击「开始绑卡」后如出现滑块，请手动完成验证")
+
+    def mark_manual_done(self) -> None:
+        """用户在可见验证窗口完成验证后调用，通知引擎续跑当前订单。"""
+        self._manual_done.set()
+        self.emit("已收到人工验证完成信号，正在继续当前订单")
 
     def dispose(self) -> None:
         self.stop()
@@ -213,7 +224,14 @@ class BindEngine:
             if status == STATUS_CAPTCHA and self._auto_solve_captcha(page, site):
                 status, message = describe_result(page, site)
             bound_card_no = None
-            if status == STATUS_SUCCESS and not order["card_no"]:
+            if status == STATUS_CAPTCHA and self.manual_captcha:
+                manual = self._manual_verify_and_submit(
+                    playwright, browser_path, contexts, browsers,
+                    account, site, order, known_card_numbers, bind_url,
+                )
+                if manual is not None:
+                    status, message, bound_card_no = manual
+            elif status == STATUS_SUCCESS and not order["card_no"]:
                 discovered = find_new_bound_card_number(page, site, known_card_numbers)
                 if discovered:
                     bound_card_no = discovered
@@ -221,19 +239,96 @@ class BindEngine:
             self.storage.finish_order(order["id"], status, message, card_no=bound_card_no)
             self.emit(f"#{order['id']} {status}: {message}", "INFO" if status == STATUS_SUCCESS else "WARN")
             if status == STATUS_CAPTCHA:
-                self.emit("检测到验证码且自动识别未通过，请人工处理后点击「重试待验证」继续", "WARN")
+                self.emit("人工验证未完成，请手动处理后点击「重试待验证」继续", "WARN")
                 self._stop.set()
         except Exception as error:
             self.storage.finish_order(order["id"], STATUS_FAILED, str(error))
             self.emit(f"#{order['id']} 失败：{error}", "ERROR")
         finally:
-            if context is not None and account.get("profile_dir"):
+            latest = contexts.get(account["id"]) or context
+            if latest is not None and account.get("profile_dir"):
                 try:
-                    cookies = read_cookies(context)
+                    cookies = read_cookies(latest)
                     self.storage.update_account(account["id"], cookies=cookies)
                 except Exception:
                     pass
         time.sleep(0.4)
+
+    def _manual_verify_and_submit(
+        self,
+        playwright: Any,
+        browser_path: str,
+        contexts: dict[str, Any],
+        browsers: dict[int, Any],
+        account: dict[str, Any],
+        site: SiteConfig,
+        order: dict[str, Any],
+        known_card_numbers: list[str],
+        bind_url: str,
+    ) -> tuple[str, str, str | None] | None:
+        """自动识别未通过时，弹出可见窗口供人工完成验证码，并在同一会话续跑当前订单。"""
+        captcha_selectors = site.selectors.get("captcha", [])
+        self._manual_done.clear()
+        self.headless = False
+        old_context = contexts.pop(account["id"], None)
+        if old_context is not None:
+            try:
+                old_context.close()
+            except Exception:
+                pass
+        context = self._ensure_context(playwright, browser_path, contexts, browsers, account, site)
+        page = context.pages[0] if context.pages else context.new_page()
+        try:
+            page.goto(bind_url, wait_until="domcontentloaded", timeout=30000)
+        except Exception as error:
+            self.emit(f"打开人工验证窗口失败：{error}", "WARN")
+            return None
+        self.emit(
+            "已弹出可见验证窗口，请手动完成验证码；完成后点击「完成人工验证」或关闭窗口",
+            "WARN",
+        )
+        deadline = time.monotonic() + 300
+        saw_captcha = False
+        start = time.monotonic()
+        while time.monotonic() < deadline and not self._stop.is_set():
+            if self._manual_done.is_set():
+                break
+            try:
+                if page.is_closed():
+                    break
+                if has_any_text(page, captcha_selectors):
+                    saw_captcha = True
+                elif saw_captcha:
+                    time.sleep(1.0)
+                    break
+                elif time.monotonic() - start > 20:
+                    # 未再次检测到验证码元素，直接尝试提交当前卡密
+                    break
+            except Exception:
+                break
+            time.sleep(1.0)
+        self._manual_done.clear()
+        if self._stop.is_set():
+            return None
+        try:
+            if page.is_closed():
+                raise RuntimeError("验证窗口已关闭")
+            status, message = describe_result(page, site)
+            if status not in (STATUS_SUCCESS, STATUS_FAILED) or status == STATUS_CAPTCHA:
+                submit_card(page, site, order["card_no"], order["card_pwd"])
+                status, message = describe_result(page, site)
+            bound_card_no = None
+            if status == STATUS_SUCCESS and not order["card_no"]:
+                discovered = find_new_bound_card_number(page, site, known_card_numbers)
+                if discovered:
+                    bound_card_no = discovered
+                    self.emit(f"#{order['id']} 人工验证后绑定成功，已回填卡号 {discovered}")
+            self.storage.update_account(account["id"], cookies=read_cookies(context), status="online")
+            self.emit(f"人工验证后续跑 #{order['id']}：{status} - {message}", "INFO" if status == STATUS_SUCCESS else "WARN")
+            return status, message, bound_card_no
+        except Exception as error:
+            self.emit(f"人工验证未完成：{error}", "WARN")
+            return None
 
     def login_account(self, account_id: int, force: bool = False) -> None:
         """打开可见浏览器让用户手工登录，检测 Cookie 后保存。"""

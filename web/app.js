@@ -826,6 +826,7 @@
                 <button class="btn primary" type="button" id="bindStartBtn" data-action="bind-start">${icon("play")}开始绑卡</button>
                 <button class="btn danger" type="button" id="bindStopBtn" data-action="bind-stop">${icon("stop")}停止</button>
                 <button class="btn" type="button" id="bindRetryBtn" data-action="retry-orders">${icon("refresh")}重试失败/待验证</button>
+                <button class="btn sm" type="button" id="manualCaptchaDoneBtn" data-action="manual-captcha-done">${icon("check")}完成人工验证</button>
                 <span class="spacer"></span>
                 <button class="btn sm" type="button" data-action="export-csv">${icon("download")}CSV</button>
                 <button class="btn sm" type="button" data-action="export-xlsx">${icon("download")}Excel</button>
@@ -1278,6 +1279,11 @@
       await apiPost("/api/bind/stop", {});
       toast("已发送停止请求，当前卡处理完后退出", "warning");
       await refreshState();
+      return;
+    }
+    if (action === "manual-captcha-done") {
+      await apiPost("/api/captcha/manual-done", {});
+      toast("已通知程序继续当前订单", "success");
       return;
     }
     if (action === "retry-orders") {

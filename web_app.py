@@ -314,8 +314,9 @@ class BinderService:
         return {"ok": True}
 
     def retry_orders(self) -> dict[str, Any]:
+        self.engine.headless = False
         count = self.storage.reset_failed_orders()
-        self.storage.log(f"已将 {count} 条失败/待验证任务重新加入队列")
+        self.storage.log(f"已切换为可见验证模式，并将 {count} 条失败/待验证任务重新加入队列")
         return {"ok": True, "count": count}
 
     def clear_orders(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -494,6 +495,9 @@ class BinderHandler(BaseHTTPRequestHandler):
                 result = self.service.start_bind()
             elif path == "/api/bind/stop":
                 result = self.service.stop_bind()
+            elif path == "/api/captcha/manual-done":
+                self.service.engine.mark_manual_done()
+                result = {"ok": True}
             elif path == "/api/bind/retry":
                 result = self.service.retry_orders()
             elif path == "/api/orders/clear":

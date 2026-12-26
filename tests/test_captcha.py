@@ -164,7 +164,7 @@ def main() -> None:
                 CaptchaApiState.answer = "A7B9"
                 CaptchaApiState.fail = False
                 storage.import_orders([("CARD-OK", "88880001")], "custom", account_id, "自有站点账号", "b1")
-                engine = BindEngine(storage)
+                engine = BindEngine(storage, manual_captcha=False)
                 engine.captcha_client = client
                 engine.start()
                 wait_engine(engine)
@@ -175,7 +175,7 @@ def main() -> None:
                 CaptchaApiState.calls = 0
                 CaptchaApiState.fail = True
                 storage.import_orders([("CARD-OK", "88880002")], "custom", account_id, "自有站点账号", "b2")
-                engine = BindEngine(storage)
+                engine = BindEngine(storage, manual_captcha=False)
                 engine.captcha_client = client
                 engine.start()
                 wait_engine(engine)
