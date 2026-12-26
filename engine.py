@@ -19,6 +19,7 @@ from .browser_tools import (
     read_cookies,
     submit_card,
 )
+from .captcha import CaptchaClient, solve_captcha
 from .config import SITES, SiteConfig, find_browser
 from .storage import STATUS_CAPTCHA, STATUS_FAILED, STATUS_SUCCESS, Storage
 from .storage import extract_account_identity
@@ -36,6 +37,7 @@ class BindEngine:
         self.status_text = "空闲"
         self.on_event: Callable[[str], None] | None = None
         self._playwright: Any = None
+        self.captcha_client = CaptchaClient()
 
     def emit(self, message: str, level: str = "INFO") -> None:
         self.storage.log(message, level)
@@ -71,6 +73,7 @@ class BindEngine:
         self.stop()
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=10)
+        self.captcha_client.close()
 
     def _browser_path(self) -> str | None:
         return find_browser()
@@ -151,6 +154,12 @@ class BindEngine:
         contexts[account["id"]] = context
         return context
 
+    def _auto_solve_captcha(self, page: Any, site: SiteConfig, stage: str = "after") -> bool:
+        """自有/授权站点配置了 captcha_image 时，调用本地识别 API 自动处理。"""
+        if not self.captcha_client.ready or not site.selectors.get("captcha_image"):
+            return False
+        return bool(solve_captcha(page, site, self.captcha_client, self.emit, stage=stage))
+
     def _process_order(
         self,
         playwright: Any,
@@ -197,9 +206,12 @@ class BindEngine:
                 return
 
             self.storage.update_account(account["id"], status="online", cookies=cookies)
+            self._auto_solve_captcha(page, site, "before")
             known_card_numbers = collect_bound_card_numbers(page, site)
             submit_card(page, site, order["card_no"], order["card_pwd"])
             status, message = describe_result(page, site)
+            if status == STATUS_CAPTCHA and self._auto_solve_captcha(page, site):
+                status, message = describe_result(page, site)
             bound_card_no = None
             if status == STATUS_SUCCESS and not order["card_no"]:
                 discovered = find_new_bound_card_number(page, site, known_card_numbers)
@@ -209,7 +221,7 @@ class BindEngine:
             self.storage.finish_order(order["id"], status, message, card_no=bound_card_no)
             self.emit(f"#{order['id']} {status}: {message}", "INFO" if status == STATUS_SUCCESS else "WARN")
             if status == STATUS_CAPTCHA:
-                self.emit("检测到验证码，请人工处理后点击「重试待验证」继续", "WARN")
+                self.emit("检测到验证码且自动识别未通过，请人工处理后点击「重试待验证」继续", "WARN")
                 self._stop.set()
         except Exception as error:
             self.storage.finish_order(order["id"], STATUS_FAILED, str(error))

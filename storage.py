@@ -141,7 +141,7 @@ class Storage:
         with self._lock:
             self._conn.execute(
                 "INSERT INTO runtime_logs(level, message, created_at) VALUES (?, ?, ?)",
-                (level, stamp, message),
+                (level, message, stamp),
             )
             self._conn.commit()
         line = f"[{stamp}] [{level}] {message}"

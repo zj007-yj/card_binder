@@ -20,7 +20,8 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from .browser_tools import cookies_signed_in
-from .config import APP_DIR, DATA_DIR, SITES, find_browser
+from .captcha import captcha_status
+from .config import APP_DIR, CAPTCHA_SELECTOR_GROUPS, DATA_DIR, SITES, find_browser
 from .engine import BindEngine
 from .importer import load_cards_from_file, parse_text_cards
 from .storage import (
@@ -40,7 +41,7 @@ EXPORT_DIR = DATA_DIR / "exports"
 SITE_CONFIG_PATH = DATA_DIR / "site_config.json"
 SELECTOR_GROUPS = (
     "logged_in", "card_input", "submit", "success", "failure", "captcha", "card_number_pattern",
-)
+) + CAPTCHA_SELECTOR_GROUPS
 
 
 def _mask_secret(value: str) -> str:
@@ -105,6 +106,18 @@ class BinderService:
         _load_site_overrides()
         self.storage = Storage()
         self.engine = BindEngine(self.storage)
+        self._captcha_state: dict[str, Any] = {"ready": False, "detail": "未检测"}
+        self._captcha_state_at = 0.0
+
+    def captcha_state(self, force: bool = False) -> dict[str, Any]:
+        now = time.monotonic()
+        if force or now - self._captcha_state_at >= 30:
+            try:
+                self._captcha_state = captcha_status(self.engine.captcha_client)
+            except Exception as error:
+                self._captcha_state = {"ready": False, "detail": str(error)}
+            self._captcha_state_at = now
+        return self._captcha_state
 
     def snapshot(self) -> dict[str, Any]:
         accounts = [
@@ -195,6 +208,7 @@ class BinderService:
                 for key, site in SITES.items()
             ],
             "browser": Path(browser_path).name if browser_path else "未找到浏览器",
+            "captcha": self.captcha_state(),
         }
 
     def create_account(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -447,6 +461,9 @@ class BinderHandler(BaseHTTPRequestHandler):
             if path == "/api/site-config":
                 key = (query.get("key") or ["jd"])[0]
                 self._send_json({"ok": True, "config": self.service.site_config(key)})
+                return
+            if path == "/api/captcha/status":
+                self._send_json({"ok": True, "captcha": self.service.captcha_state(force=True)})
                 return
             if path.startswith("/api/"):
                 self._send_json({"ok": False, "error": "接口不存在"}, 404)

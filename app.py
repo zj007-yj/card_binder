@@ -8,7 +8,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import Any
 
-from .config import DATA_DIR, PROFILE_DIR, SITES, find_browser
+from .config import CAPTCHA_SELECTOR_GROUPS, DATA_DIR, PROFILE_DIR, SITES, find_browser
 from .engine import BindEngine
 from .importer import load_cards_from_file, parse_text_cards
 from .storage import Storage
@@ -279,6 +279,8 @@ class App:
             "failure": ",".join(site.selectors.get("failure", [])),
             "captcha": ",".join(site.selectors.get("captcha", [])),
         }
+        for group in CAPTCHA_SELECTOR_GROUPS:
+            defaults[group] = ",".join(site.selectors.get(group, []))
         for row, (label, value) in enumerate(defaults.items()):
             ttk.Label(dialog, text=label).grid(row=row, column=0, sticky="w", padx=(10, 4), pady=4)
             entry = tk.Entry(dialog, width=72)
@@ -293,7 +295,7 @@ class App:
             site.home_url = site.bind_url
             cookie_names = [item.strip() for item in fields["login_cookie_names"].get().split(",") if item.strip()]
             site.login_cookie_names = tuple(cookie_names)
-            for group in ("logged_in", "card_input", "submit", "success", "failure", "captcha"):
+            for group in ("logged_in", "card_input", "submit", "success", "failure", "captcha") + CAPTCHA_SELECTOR_GROUPS:
                 site.selectors[group] = [
                     item.strip() for item in fields[group].get().split(",") if item.strip()
                 ]

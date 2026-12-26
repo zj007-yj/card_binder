@@ -24,12 +24,21 @@
     ["failure", "失败提示", "每行一个选择器或文字特征"],
     ["captcha", "验证码/风控提示", "命中后任务会暂停并等待人工处理"],
     ["card_number_pattern", "成功卡号正则", "绑定成功后从页面提取新增卡号的正则表达式，每行一个"],
+    ["captcha_mode", "验证码类型(自动识别)", "text 文字 / slide 滑块 / path 轨迹，仅自有或已授权站点生效"],
+    ["captcha_image", "验证码图片选择器", "填写后才会调用本地识别 API；留空则不启用自动识别"],
+    ["captcha_input", "验证码输入框", "文字验证码的填写目标，可选"],
+    ["captcha_submit", "验证码提交按钮", "可选，未填时按回车提交"],
+    ["captcha_refresh", "刷新验证码按钮", "识别重试前点击，可选"],
+    ["captcha_slider", "滑块手柄选择器", "slide 模式使用"],
+    ["captcha_piece", "滑块拼块图选择器", "slide 模式可选，提供后识别更准"],
+    ["captcha_canvas", "轨迹画布选择器", "path 模式使用"],
   ];
 
   const ROUTES = new Set(["home", "accounts", "orders", "stats", "lookup", "manual"]);
   const DEFAULT_SITES = [
     { key: "jd", name: "京东 E 卡" },
     { key: "tmall", name: "天猫超市卡" },
+    { key: "custom", name: "自有/授权站点" },
   ];
 
   const app = {
@@ -58,6 +67,7 @@
       engine: { running: false, status: "空闲", headless: true },
       sites: DEFAULT_SITES,
       browser: "检测中",
+      captcha: null,
     };
   }
 
@@ -1101,6 +1111,7 @@
         <form id="siteConfigForm">
           <div class="modal-body">
             <div class="notice info">${icon("help")}<span>选择器按行填写，程序会从上到下尝试。修改后保存在本机 data/site_config.json。</span></div>
+            <div class="notice ${app.state.captcha && app.state.captcha.ready ? "success" : "warn"}">${icon("shield")}<span>本地验证码识别服务：${escapeHtml(app.state.captcha && app.state.captcha.ready ? "已就绪" : "未就绪")}（${escapeHtml((app.state.captcha && app.state.captcha.detail) || "未检测")}）· 仅填写了「验证码图片选择器」的站点会启用自动识别</span></div>
             <div class="field">
               <label for="configSite">平台</label>
               <select class="select" id="configSite" name="key">

@@ -2,12 +2,16 @@
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
 
-APP_DIR = Path(__file__).resolve().parent
-DATA_DIR = Path(os.environ.get("CARD_BINDER_DATA_DIR", APP_DIR / "data"))
+FROZEN = getattr(sys, "frozen", False)
+# 冻结后资源在临时解压目录，用户数据/配置必须在 exe 同级目录持久化
+APP_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+BASE_DIR = Path(sys.executable).resolve().parent if FROZEN else APP_DIR
+DATA_DIR = Path(os.environ.get("CARD_BINDER_DATA_DIR", BASE_DIR / "data"))
 DB_PATH = DATA_DIR / "card_binder.sqlite3"
 LOG_PATH = DATA_DIR / "binder.log"
 PROFILE_DIR = DATA_DIR / "profiles"
@@ -18,6 +22,12 @@ BROWSER_CANDIDATES = [
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
     r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
 ]
+
+# 自有/已授权站点的验证码识别配置项（仅在站点填写了 captcha_image 时启用识别）。
+CAPTCHA_SELECTOR_GROUPS = (
+    "captcha_mode", "captcha_image", "captcha_input", "captcha_submit",
+    "captcha_refresh", "captcha_slider", "captcha_piece", "captcha_canvas",
+)
 
 
 @dataclass
@@ -106,6 +116,31 @@ SITES: dict[str, SiteConfig] = {
                 "#nc_1_wrapper", ".nc-container", "iframe[src*='captcha']",
             ],
             "card_number_pattern": [],
+        },
+    ),
+    "custom": SiteConfig(
+        key="custom",
+        name="自有/授权站点",
+        login_url="",
+        bind_url="",
+        home_url="",
+        login_cookie_names=(),
+        selectors={
+            "logged_in": [],
+            "card_input": ["input[placeholder*='卡密']", "textarea[placeholder*='卡密']"],
+            "submit": ["button:has-text('立即绑定')", "button[type='submit']"],
+            "success": ["text=绑定成功", "text=兑换成功"],
+            "failure": ["text=失败", "text=无效", "text=已使用"],
+            "captcha": ["text=请输入验证码", "text=安全验证", "[class*='captcha']:visible"],
+            "card_number_pattern": [],
+            "captcha_mode": ["text"],
+            "captcha_image": ["img[src*='captcha']", "img[alt*='验证码']", ".captcha img", "#captchaImg"],
+            "captcha_input": ["input[placeholder*='验证码']", "input[name*='captcha']", "input[name*='code']"],
+            "captcha_submit": ["button:has-text('确定')", "button:has-text('提交')"],
+            "captcha_refresh": ["a:has-text('看不清')", ".captcha-refresh"],
+            "captcha_slider": [".slider-handle", ".nc_slider_button", "[class*='slider'] [class*='handle']"],
+            "captcha_piece": [],
+            "captcha_canvas": ["canvas"],
         },
     ),
 }

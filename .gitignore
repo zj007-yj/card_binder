@@ -4,6 +4,9 @@ __pycache__/
 *.sqlite3
 *.db
 .env
+dist/
+build/
+*.spec.bak
 
 # Local inputs and diagnostics may contain real card secrets.
 sample_cards.*
