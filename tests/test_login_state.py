@@ -132,7 +132,33 @@ def main() -> None:
             engine.dispose()
             storage.close()
             engine_mod.sync_playwright = original_playwright
-    print("RESULT total=4 failed=0")
+
+    with tempfile.TemporaryDirectory() as temp:
+        storage = Storage(Path(temp) / "login_force.sqlite3", Path(temp) / "binder.log")
+        account_id = storage.add_account("重登验证账号", "jd", status="online")
+        storage.update_account(
+            account_id, cookies=list(LOGGED_IN_COOKIES), status="online"
+        )
+        old_profile = storage.get_account(account_id)["profile_dir"]
+        state: dict[str, list[dict[str, str]]] = {"cookies": list(ANONYMOUS_COOKIES)}
+        original_playwright = engine_mod.sync_playwright
+        engine = BindEngine(storage)
+        engine_mod.sync_playwright = lambda: FakePlaywright(state)
+        engine._stop.clear()
+        try:
+            engine.login_account(account_id, force=True)
+            assert storage.get_account(account_id)["status"] == "unknown"
+            assert storage.get_account(account_id)["profile_dir"] != old_profile
+            assert storage.get_account(account_id)["cookies"] == []
+            assert engine._login_thread and engine._login_thread.is_alive()
+        finally:
+            engine.stop()
+            if engine._login_thread:
+                engine._login_thread.join(timeout=3)
+            engine.dispose()
+            storage.close()
+            engine_mod.sync_playwright = original_playwright
+    print("RESULT total=7 failed=0")
 
 
 if __name__ == "__main__":

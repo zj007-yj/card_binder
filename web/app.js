@@ -1229,8 +1229,17 @@
       return;
     }
     if (action === "login-account") {
-      await apiPost("/api/accounts/login", { id: id });
-      toast("已打开登录窗口；登录成功后会保存 Cookie 并自动关闭", "info");
+      const account = app.state.accounts.find(function (item) { return String(item.id) === String(id); });
+      let force = false;
+      if (account && account.status === "online") {
+        if (!window.confirm("当前账号已登录。是否清除旧登录态并重新登录？")) {
+          toast("当前账号已登录，无需重复登录", "info");
+          return;
+        }
+        force = true;
+      }
+      await apiPost("/api/accounts/login", { id: id, force: force });
+      toast(force ? "已清除旧登录态，请在弹出的窗口中重新登录" : "已打开登录窗口；登录成功后会保存 Cookie 并自动关闭", "info");
       await refreshState();
       return;
     }

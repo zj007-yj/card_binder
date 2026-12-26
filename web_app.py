@@ -228,7 +228,7 @@ class BinderService:
         account = self.storage.get_account(account_id)
         if account is None:
             raise ValueError("账号不存在")
-        self.engine.login_account(account_id)
+        self.engine.login_account(account_id, force=bool(payload.get("force")))
         return {"ok": True}
 
     def delete_account(self, payload: dict[str, Any]) -> dict[str, Any]:

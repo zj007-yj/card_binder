@@ -20,7 +20,7 @@ from .browser_tools import (
     submit_card,
 )
 from .captcha import CaptchaClient, solve_captcha
-from .config import SITES, SiteConfig, find_browser
+from .config import DATA_DIR, SITES, SiteConfig, find_browser
 from .storage import STATUS_CAPTCHA, STATUS_FAILED, STATUS_SUCCESS, Storage
 from .storage import extract_account_identity
 
@@ -235,7 +235,7 @@ class BindEngine:
                     pass
         time.sleep(0.4)
 
-    def login_account(self, account_id: int) -> None:
+    def login_account(self, account_id: int, force: bool = False) -> None:
         """打开可见浏览器让用户手工登录，检测 Cookie 后保存。"""
         account = self.storage.get_account(account_id)
         if account is None:
@@ -246,6 +246,17 @@ class BindEngine:
         if self._login_thread and self._login_thread.is_alive():
             self.emit("已有登录窗口在运行，请先完成或关闭当前登录窗口", "WARN")
             return
+        if force:
+            # 重新登录：换一个全新的浏览器配置目录并清空旧 Cookie，
+            # 避免 persistent profile 里的旧登录态让窗口瞬间关闭。
+            fresh_profile = str(
+                DATA_DIR / "profiles" / f"{site.key}_{int(time.time() * 1000)}_{uuid.uuid4().hex[:4]}"
+            )
+            self.storage.update_account(
+                account_id, cookies=[], profile_dir=fresh_profile, status="unknown"
+            )
+            account = self.storage.get_account(account_id)
+            self.emit(f"账号 {account['name']} 已清除旧登录态，请在新窗口中重新登录", "INFO")
 
         def worker() -> None:
             browser_path = self._browser_path()
