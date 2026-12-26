@@ -457,7 +457,7 @@ def _fill_text_answer(page: Page, site: SiteConfig, answer: str) -> None:
         raise CaptchaError("无法提交验证码") from error
 
 
-def _drag_slide(page: Page, site: SiteConfig, delta_x: int) -> None:
+def _drag_slide(page: Page, site: SiteConfig, delta_x: float) -> None:
     selectors = site.selectors.get("captcha_slider", [])
     handle = _find_visible(_contexts(page), selectors)
     if handle is None:
@@ -467,10 +467,29 @@ def _drag_slide(page: Page, site: SiteConfig, delta_x: int) -> None:
         raise CaptchaError("无法获取滑块位置")
     start_x = box["x"] + box["width"] / 2
     start_y = box["y"] + box["height"] / 2
+    piece_selectors = site.selectors.get("captcha_piece") or []
+    piece = _find_visible(_contexts(page), piece_selectors) if piece_selectors else None
+    piece_start = piece.bounding_box() if piece is not None else None
     page.mouse.move(start_x, start_y)
     page.mouse.down()
-    page.mouse.move(start_x + float(delta_x), start_y, steps=24)
-    page.wait_for_timeout(120)
+    if piece is not None and piece_start is not None:
+        # 部分站点（如京东 jcap）手柄位移与拼块位移不是 1:1，按拼块实际位置闭环拖动
+        target_x = piece_start["x"] + float(delta_x)
+        mouse_x = start_x
+        for _ in range(60):
+            current = piece.bounding_box()
+            if current is None:
+                break
+            remain = target_x - current["x"]
+            if abs(remain) <= 1.5:
+                break
+            mouse_x += max(-24.0, min(24.0, remain * 1.2))
+            page.mouse.move(mouse_x, start_y)
+            page.wait_for_timeout(45)
+        page.wait_for_timeout(260)
+    else:
+        page.mouse.move(start_x + float(delta_x), start_y, steps=24)
+        page.wait_for_timeout(120)
     page.mouse.up()
 
 
@@ -499,8 +518,9 @@ def solve_captcha(
     stage: str = "after",
 ) -> str:
     """对自有/授权站点尝试自动识别并填入验证码；成功返回说明，失败返回空串。"""
-    mode = str(site.selectors.get("captcha_mode", ["text"])[0] or "text").strip().lower()
-    image_selectors = site.selectors.get("captcha_image", [])
+    modes = site.selectors.get("captcha_mode") or []
+    mode = str(modes[0] if modes else "text").strip().lower() or "text"
+    image_selectors = site.selectors.get("captcha_image") or []
     if not client.ready or not image_selectors or mode not in ("text", "slide", "path", "voice"):
         return ""
     # domcontentloaded 后验证码图片可能尚未渲染出尺寸，短暂等待其可见
@@ -535,11 +555,17 @@ def solve_captcha(
                 if site.selectors.get("captcha_piece"):
                     piece = _collect_image(page, site.selectors["captcha_piece"])
                 result = client.recognize_slide(background, piece or None)
-                delta_x = int(result.get("delta_x") or 0)
+                delta_x = float(result.get("delta_x") or 0)
                 if not delta_x:
                     raise CaptchaError("未返回滑块偏移量")
+                # 接口返回的偏移基于图片原始像素，页面上可能被缩放，需要换算为 CSS 像素
+                bg_element = _find_visible(_contexts(page), image_selectors)
+                bg_box = bg_element.bounding_box() if bg_element is not None else None
+                api_width = float(result.get("width") or 0)
+                if bg_box and api_width:
+                    delta_x *= bg_box["width"] / api_width
                 _drag_slide(page, site, delta_x)
-                detail = f"滑块偏移 {delta_x}px"
+                detail = f"滑块偏移 {delta_x:.0f}px"
             elif mode == "path":
                 image = _collect_image(page, image_selectors)
                 result = client.recognize_path(image)
